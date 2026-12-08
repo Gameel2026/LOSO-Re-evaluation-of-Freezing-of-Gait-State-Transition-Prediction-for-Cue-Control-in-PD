@@ -253,3 +253,33 @@ These are reported in full, whatever their direction.
 - The release filter is non-causal. Its effect is bounded on another cohort, not on Twente itself.
 - The pre-onset activity of some windows is carried forward from the last annotation.
 - The exploratory analyses in §2 used the same patients. The confirmatory part is limited to the controller outcomes in §8.
+
+---
+
+## Amendment 1 (8 December 2026)
+
+Added after registration (commit 8e45203) and before any stage was run on the full cohort. While the code was being written, it was smoke-tested on 6 of the 21 patients with 10 trees and reduced replicate counts, to check that every stage runs. The smoke-test outputs are not used. Only the stage log lines were displayed: the reference eligibility of the 6-patient test, and the H1–H4 verdict line of the 6-patient, 10-tree test.
+
+**A1.1 R-ACT redefined (§6.2).**
+- The transplant form changed the cue-on time, because transplanted runs can overlap and merge. In the smoke test it rejected the stationary null G0 in most replicates.
+- R-ACT is now an activity-stratified circular shift. The cue values are circularly shifted along the time-ordered windows of each (patient, annotated activity) group. This keeps the cue-on time exactly, and each cue value stays within the same annotated activity.
+- For this reference only, windows without an annotation (including FoG windows) take the last annotated activity of their segment. Windows before the first annotation take the next annotation.
+- The eligibility rule (§6.3) is unchanged.
+
+**A1.2 Interval calibration (§6.4).** G0 is run with a fixed cue-on of 0.30, so the true value is defined. The calibration uses 2000 resamples per interval. Reported intervals use 5000.
+
+**A1.3 FoG-STAR transfer (§9.9).**
+- Recordings are split at missing samples as well as at time gaps, because some recordings contain missing values.
+- The orientation check compares the share of locomotor-band (0.5–3 Hz) power per axis. The share is computed separately within the accelerometer and within the gyroscope.
+
+**A1.4 Implementation details fixed before the run.**
+- **Freeze-index thresholds:** the freeze-index grid is the training-set quantiles 0.50 to 0.98 in steps of 0.04. The power grid is the quantiles 0, 0.1, 0.2, 0.3, 0.4 and 0.5. Windows in the first 4 s of a segment use zero padding.
+- **B-MOVE:** a transition into locomotion requires a known non-locomotion activity in the preceding window.
+- **Onset sensitivity (§9.5):** evaluation-only. The primary cue sequences are scored against the alternative onsets.
+- **Pre-FoG horizon sensitivity (§9.4):** the controller is retrained.
+- **Seeds:** the secondary analyses (§9) use seed 42. Seeds 1–4 run the controller, the single-threshold variant and B-MOVE. The freeze index has no seed dependence.
+- **Equal-patient-weight means:** patients without episodes are left out of the episode-based metrics.
+- **H3 statistic:** the pooled difference is expressed in percentage points of all episodes.
+- **Features:** infinite or undefined values are set to 0, as in the pipeline extractor. The mode is computed without `scipy.stats.mode`, and the results were verified identical to the pipeline extractor.
+
+**A1.5 Exploratory leakage check.** `precheck14_fogstar_leakage.py` was rerun with the same missing-sample split. The result was unchanged: the mean change in pre-onset divergence was at most 0.02 at every lead.
