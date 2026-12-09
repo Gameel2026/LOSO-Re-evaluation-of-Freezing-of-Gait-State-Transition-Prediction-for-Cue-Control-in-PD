@@ -188,3 +188,12 @@ Added after the equal-burden runs of FoG-STAR and tdcsfog and before the Twente 
 - A pooled test across cohorts (patient sign flip) is added as a secondary analysis.
 
 **Calibration margin.** The calibrated level is the smallest level whose coverage in the selection replicates reaches 95% plus a one-sided 90% Monte Carlo margin (96.4% with 400 replicates). This keeps the coverage in the verification replicates at or above 95%. The same rule applies to the MX-3 and MX-4 intervals.
+
+**Chance reference.** A1 uses the primary reference of the cohort after MX-4 Amendment 4, which adds R-ALIGN.
+
+---
+
+## Amendment 4 (9 December 2026)
+
+**False-alarm frontier.** A single false-delivery budget, the one of the registered D, shows the comparison at one point of the trade-off between timely activation and false deliveries. The comparison is therefore made along a frontier. At the cue-on target, each controller's operating point is chosen as in Amendment 3, for false-delivery budgets of 1, 1.5, 2, 3, 4 and 6 times the registered D's out-of-fold rate. A is compared with D* and B-MOVE* at each budget, and by the mean difference over the six budgets (patient sign flip). The single-budget result of Amendment 3 is the first point of the frontier.
+

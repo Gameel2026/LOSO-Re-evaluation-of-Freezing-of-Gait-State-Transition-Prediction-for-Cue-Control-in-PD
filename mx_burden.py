@@ -77,8 +77,7 @@ def prepare(ev, score, u):
 def fa_rate(ev, cue):
     return float(false_deliveries(ev, cue).sum() / (ev.n * 0.5 / 3600))
 
-def match(ev_tr, S_tr, target, fa_budget=None):
-    tol = max(0.005, 0.05 * target)
+def candidates(ev_tr, S_tr, target, with_fa=True):
     cands = []
     for k, s_tr in S_tr.items():
         vals = np.r_[np.unique(s_tr), np.inf]
@@ -99,18 +98,25 @@ def match(ev_tr, S_tr, target, fa_budget=None):
             dist, th, on, cue = best
             cands.append({"smooth": k, "theta_on": th, "gap": g, "oof_cue_on": on, "dist": dist,
                           "oof_timely_lead1_%": float(m3.fast_metrics(ev_tr, cue)["timely_lead1_%"]),
-                          "oof_false_deliveries_per_h": fa_rate(ev_tr, cue) if fa_budget is not None else np.nan})
+                          "oof_false_deliveries_per_h": fa_rate(ev_tr, cue) if with_fa else np.nan})
+    return cands
+
+def select(cands, target, fa_budget=None):
+    tol = max(0.005, 0.05 * target)
     ok = [c for c in cands if c["dist"] <= tol]
     if not ok:
         return min(cands, key=lambda c: (c["dist"], c["smooth"], c["gap"]))
-    rank = lambda c: (round(c["oof_timely_lead1_%"], 9), -c["oof_false_deliveries_per_h"] if fa_budget is not None
-                      else 0.0, -c["dist"], -c["smooth"], -c["gap"])
+    fa = (lambda c: c["oof_false_deliveries_per_h"]) if fa_budget is not None else (lambda c: 0.0)
+    rank = lambda c: (round(c["oof_timely_lead1_%"], 9), -fa(c), -c["dist"], -c["smooth"], -c["gap"])
     if fa_budget is None:
         return max(ok, key=rank)
-    okf = [c for c in ok if c["oof_false_deliveries_per_h"] <= fa_budget + 1e-9]
+    okf = [c for c in ok if fa(c) <= fa_budget + 1e-9]
     if okf:
         return max(okf, key=rank)
-    return min(ok, key=lambda c: (c["oof_false_deliveries_per_h"], -c["oof_timely_lead1_%"], c["dist"]))
+    return min(ok, key=lambda c: (fa(c), -c["oof_timely_lead1_%"], c["dist"]))
+
+def match(ev_tr, S_tr, target, fa_budget=None):
+    return select(candidates(ev_tr, S_tr, target, fa_budget is not None), target, fa_budget)
 
 def markov_fast(n, rng, p, L):
     p = float(min(max(p, 1e-4), 0.95))
