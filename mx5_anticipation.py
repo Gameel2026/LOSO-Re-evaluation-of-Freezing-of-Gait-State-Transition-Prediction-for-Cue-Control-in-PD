@@ -26,9 +26,15 @@ N_CAL, N_CAL_BOOT = (20, 300) if QUICK else (400, 2000)
 CURVE = (0.05, 0.10, 0.15, 0.20, 0.30, 0.40, 0.50)
 FA_MULT = (1.0, 1.5, 2.0, 3.0, 4.0, 6.0)
 A_, D_, M_ = "A anticipation controller", "D* detection model", "B-MOVE*"
+BR_, DR_ = "BRACE", "D*-REL (ablation)"
+REL_W = (30, 60, 120)
+PAIRS = ((A_, D_), (A_, M_), (BR_, D_), (BR_, A_), (BR_, DR_), (DR_, D_), (BR_, M_))
+DEV, VAL = ("tdcsfog", "fogstar"), ("twente", "multimodal", "daphnet", "defog")
+ORIG = ("twente", "fogstar", "tdcsfog")
 OUT = os.path.join(ROOT, "results_mx5_quick" if QUICK else "results_mx5")
 CTX = m3.CTX
-LABEL = {"twente": "Twente (semi-free living)", "fogstar": "FoG-STAR", "tdcsfog": "tdcsfog (laboratory)"}
+LABEL = {"twente": "Twente (semi-free living)", "fogstar": "FoG-STAR", "tdcsfog": "tdcsfog (laboratory)",
+         "multimodal": "Multimodal FoG", "daphnet": "DAPHNET", "defog": "defog (home)"}
 
 def log(cohort, msg):
     line = time.strftime("%Y-%m-%d %H:%M:%S ") + f"[{cohort}] " + msg
@@ -180,13 +186,13 @@ def lead_distribution(meta, cues):
         rows.append({"controller": name, "lead": "not on before onset", "episodes": int((ev.has_pre & ~on).sum())})
     return pd.DataFrame(rows)
 
-def stage_run(cohort):
-    parts = cohort_parts(cohort)
+def stage_run(cohort, seeds=SEEDS, parts=None):
+    parts = parts or cohort_parts(cohort)
     meta = parts["meta"]
     y2 = meta["y2"].to_numpy()
     d = os.path.join(OUT, cohort)
     os.makedirs(d, exist_ok=True)
-    for seed in SEEDS:
+    for seed in seeds:
         if not os.path.exists(parts["run_pkl"](seed)):
             log(cohort, f"seed {seed}: detection-controller run not found; skipped")
             continue
@@ -241,7 +247,7 @@ def oof_only(fit, X, y, rows_ok, groups, train_pat, seed):
 
 def budget_fold(cohort, parts, seed, s, u):
     ck = os.path.join(OUT, cohort, "checkpoints")
-    fck = os.path.join(ck, f"budgets_seed{seed}_{s}.pkl")
+    fck = os.path.join(ck, f"brace_seed{seed}_{s}.pkl")
     if os.path.exists(fck):
         return pickle.load(open(fck, "rb"))
     t0 = time.time()
@@ -254,7 +260,9 @@ def budget_fold(cohort, parts, seed, s, u):
     ev_tr, ev_te = m3.Ev(meta, y2, tr_all), m3.Ev(meta, y2, te)
     d_oof_cue = ev_tr.hyst(d["oof"], *d["th"])
     target, fa_budget = float(d_oof_cue.mean()), mb.fa_rate(ev_tr, d_oof_cue)
-    scores = {A_: (a["oof"], a["test_score"]), D_: (d["oof"], d["test_score"])}
+    scores = {A_: {"score": (a["oof"], a["test_score"])}, D_: {"score": (d["oof"], d["test_score"])}}
+    scores[BR_] = {f"rel{w}": (mb.relative(ev_tr, a["oof"], w), mb.relative(ev_te, a["test_score"], w)) for w in REL_W}
+    scores[DR_] = {f"rel{w}": (mb.relative(ev_tr, d["oof"], w), mb.relative(ev_te, d["test_score"], w)) for w in REL_W}
     if parts["move"] is not None:
         mtest = d["move_score"] if parts["move"] == "registered" else a["move_score"]
         mck = os.path.join(ck, f"move_oof_seed{seed}_{s}.npy")
@@ -266,18 +274,28 @@ def budget_fold(cohort, parts, seed, s, u):
             moof = oof_only(parts["fit"], parts["X"], m3.move_target(meta), eligible & (y2 != 2), groups,
                             train_pat, seed)
             np.save(mck, moof)
-        scores[M_] = (moof, mtest)
+        scores[M_] = {"score": (moof, mtest)}
     res = {"subject": s, "test_idx": te, "target": target, "fa_budget": fa_budget, "points": {}, "cues": {}}
-    for name, (oof, test) in scores.items():
-        S_tr, S_te = mb.prepare(ev_tr, oof, u[tr_all]), mb.prepare(ev_te, test, u[te])
-        cands = mb.candidates(ev_tr, S_tr, target, True)
+    for name, fams in scores.items():
+        S_tr = {fm: mb.prepare(ev_tr, oof, u[tr_all]) for fm, (oof, test) in fams.items()}
+        S_te = {fm: mb.prepare(ev_te, test, u[te]) for fm, (oof, test) in fams.items()}
+
+        def cands_at(t, with_fa):
+            out = []
+            for fm in fams:
+                for c in mb.candidates(ev_tr, S_tr[fm], t, with_fa):
+                    c["family"] = fm
+                    out.append(c)
+            return out
+        cands = cands_at(target, True)
         picks = [("dual", "primary", mb.select(cands, target, fa_budget)),
                  ("burden", "primary", mb.select(cands, target, None))]
         picks += [("frontier", f"x{m:g}", mb.select(cands, target, m * fa_budget)) for m in FA_MULT]
-        picks += [("burden", f"{t:.2f}", mb.match(ev_tr, S_tr, t)) for t in CURVE]
+        picks += [("burden", f"{t:.2f}", mb.select(cands_at(t, False), t, None)) for t in CURVE]
         for variant, key, pt in picks:
             res["points"][(variant, name, key)] = pt
-            res["cues"][(variant, name, key)] = mb.cue_at(ev_te, S_te[pt["smooth"]], pt["theta_on"], pt["gap"])
+            res["cues"][(variant, name, key)] = mb.cue_at(ev_te, S_te[pt["family"]][pt["smooth"]], pt["theta_on"],
+                                                          pt["gap"])
     res["seconds"] = time.time() - t0
     pickle.dump(res, open(fck, "wb"), protocol=4)
     log(cohort, f"budget seed {seed} patient {s}: {res['seconds']:.0f} s, target cue-on {target:.3f}, "
@@ -285,24 +303,28 @@ def budget_fold(cohort, parts, seed, s, u):
     return res
 
 def budget_tests(parts, ev, cues, rng):
-    rows = []
     ref = json.load(open(parts["refs"]))["primary_reference"].get("timely_lead1_%")
-    if ref is None:
-        rows.append({"hypothesis": "A1 vs chance", "comparison": "no eligible chance reference", "p_raw": np.nan})
-    else:
-        refs = m4.FastRefs(ev, parts["meta"]["act_ref"].to_numpy(),
-                           parts["meta"]["element"].to_numpy() if "element" in parts["meta"] else None)
-        obs, mu, q95, p = refs.test(ref, cues[A_], N_TEST_SURR, rng)["timely_lead1_%"]
-        rows.append({"hypothesis": "A1 vs chance", "comparison": f"A vs {ref}", "observed": obs,
-                     "reference_mean": mu, "reference_95th": q95, "difference": obs - mu, "p_raw": p})
-    ca = mb.light_counts(ev, cues[A_])
-    E = ca["episodes"].sum()
-    for h, other in (("A2 vs detection model", D_), ("A3 vs movement model", M_)):
-        if other in cues:
-            co = mb.light_counts(ev, cues[other])
-            obs, p = m3.sign_flip(ca["timely_lead1"] - co["timely_lead1"], E / 100, rng, n=N_FLIP)
-            rows.append({"hypothesis": h, "comparison": f"A - {other}, timely lead >= 1 s (pp)", "observed": obs,
-                         "p_raw": p})
+    refs = None if ref is None else m4.FastRefs(ev, parts["meta"]["act_ref"].to_numpy(),
+                                                parts["meta"]["element"].to_numpy() if "element" in parts["meta"] else None)
+    cnt = {n: mb.light_counts(ev, c) for n, c in cues.items()}
+    E = cnt[A_]["episodes"].sum()
+    rows = []
+    for x, tests, g in ((A_, (("A2 vs detection model", D_), ("A3 vs movement model", M_)), rng),
+                        (BR_, (("B2 BRACE vs detection model", D_), ("B4 BRACE vs A", A_),
+                               ("B5 BRACE vs D*-REL", DR_)),
+                         np.random.default_rng(20261213))):
+        h1 = "A1 vs chance" if x == A_ else "B1 BRACE vs chance"
+        if refs is None:
+            rows.append({"hypothesis": h1, "comparison": "no eligible chance reference", "p_raw": np.nan})
+        else:
+            obs, mu, q95, p = refs.test(ref, cues[x], N_TEST_SURR, g)["timely_lead1_%"]
+            rows.append({"hypothesis": h1, "comparison": f"{'A' if x == A_ else 'BRACE'} vs {ref}", "observed": obs,
+                         "reference_mean": mu, "reference_95th": q95, "difference": obs - mu, "p_raw": p})
+        for h, other in tests:
+            if other in cues:
+                obs, p = m3.sign_flip(cnt[x]["timely_lead1"] - cnt[other]["timely_lead1"], E / 100, g, n=N_FLIP)
+                rows.append({"hypothesis": h, "comparison": f"{x} - {other}, timely lead >= 1 s (pp)",
+                             "observed": obs, "p_raw": p})
     return rows
 
 def interp_counts(xs, counts, x):
@@ -313,15 +335,15 @@ def interp_counts(xs, counts, x):
     w = 0.0 if xs[j + 1] == xs[j] else (x - xs[j]) / (xs[j + 1] - xs[j])
     return (1 - w) * counts[j] + w * counts[j + 1]
 
-def stage_budget(cohort):
-    parts = cohort_parts(cohort)
+def stage_budget(cohort, seeds=SEEDS, parts=None):
+    parts = parts or cohort_parts(cohort)
     meta = parts["meta"]
     y2 = meta["y2"].to_numpy()
     groups = meta["subject"].to_numpy()
     ev = m3.Ev(meta, y2, np.arange(len(meta)))
     u = np.random.default_rng(20261210).random(len(meta))
     d = os.path.join(OUT, cohort)
-    for seed in SEEDS:
+    for seed in seeds:
         ck = os.path.join(d, "checkpoints")
         if not all(os.path.exists(os.path.join(ck, f"fold_seed{seed}_{s}.pkl")) for s in np.unique(groups)):
             continue
@@ -357,6 +379,8 @@ def stage_budget(cohort):
             hyp = pd.DataFrame(budget_tests(parts, ev, prim, rng))
             if seed == PRIMARY_SEED:
                 contrasts = [("A - D*", A_, D_, m) for m in ("timely_lead1_%", "false_deliveries_per_h", "coverage_%")]
+                contrasts += [("BRACE - D*", BR_, D_, m) for m in ("timely_lead1_%", "false_deliveries_per_h", "coverage_%")]
+                contrasts += [("BRACE - A", BR_, A_, "timely_lead1_%"), ("BRACE - D*-REL", BR_, DR_, "timely_lead1_%")]
                 if M_ in prim:
                     contrasts += [("A - B-MOVE*", A_, M_, "timely_lead1_%"), ("D* - B-MOVE*", D_, M_, "timely_lead1_%")]
                 iv = pd.DataFrame(mb.calibrated_intervals(ev, prim, contrasts, rng, reps=N_CAL, n_cal=N_CAL_BOOT,
@@ -364,7 +388,9 @@ def stage_budget(cohort):
                 iv.insert(0, "cohort", LABEL[cohort])
                 iv.to_csv(os.path.join(d, f"{variant}_intervals_seed42.csv"), index=False)
                 for i, r in hyp.iterrows():
-                    lab = {"A2 vs detection model": "A - D*", "A3 vs movement model": "A - B-MOVE*"}.get(r["hypothesis"])
+                    lab = {"A2 vs detection model": "A - D*", "A3 vs movement model": "A - B-MOVE*",
+                           "B2 BRACE vs detection model": "BRACE - D*", "B4 BRACE vs A": "BRACE - A",
+                           "B5 BRACE vs D*-REL": "BRACE - D*-REL"}.get(r["hypothesis"])
                     if lab:
                         q = iv[(iv.controller == lab) & (iv.metric == "timely_lead1_%")].iloc[0]
                         hyp.loc[i, ["ci_low", "ci_high", "ci_level"]] = [q.ci_low, q.ci_high, q.level]
@@ -373,64 +399,51 @@ def stage_budget(cohort):
             hyp.to_csv(os.path.join(d, f"hypotheses_{variant}_seed{seed}.csv"), index=False)
             log_parts.append(f"{variant}: " + "; ".join(f"{r.hypothesis} p={r.p_raw:.4g}" for r in hyp.itertuples()))
         if seed == PRIMARY_SEED:
-            names = [n for n in (A_, D_, M_) if any(k[1] == n for k in keys)]
-            pts = ["primary"] + [f"{t:.2f}" for t in CURVE]
-            on, lead, rows = {}, {}, []
-            for n in names:
-                for key in pts:
-                    c = allc[("burden", n, key)]
-                    lc = mb.light_counts(ev, c)
-                    on[(n, key)], lead[(n, key)] = float(c.mean()), lc["timely_lead1"]
-                    rows.append({"controller": n, "target_cue_on": "primary" if key == "primary" else float(key),
-                                 **m3.pooled(ev.counts(c))})
-            curve = pd.DataFrame(rows)
-            curve.insert(0, "cohort", LABEL[cohort])
-            curve.to_csv(os.path.join(d, "burden_curve_seed42.csv"), index=False)
+            names = [n for n in (A_, D_, M_, BR_, DR_) if any(k[1] == n for k in keys)]
+            pairs = [(x, o) for x, o in PAIRS if x in names and o in names]
             E = mb.light_counts(ev, allc[("burden", A_, "primary")])["episodes"].sum()
-            crow = []
-            for other in names[1:]:
-                diff = np.mean([lead[(A_, k)] - lead[(other, k)] for k in pts], axis=0)
-                obs, p = m3.sign_flip(diff, E / 100, rng, n=N_FLIP)
-                crow.append({"comparison": f"A - {other}: same target cue-on, mean over {len(pts)} targets (pp)",
-                             "observed": obs, "p_sign_flip": p})
-                xs = [on[(other, k)] for k in pts]
-                cs = [lead[(other, k)] for k in pts]
-                diff = np.mean([lead[(A_, k)] - interp_counts(xs, cs, on[(A_, k)]) for k in pts], axis=0)
-                obs, p = m3.sign_flip(diff, E / 100, rng, n=N_FLIP)
-                crow.append({"comparison": f"A - {other}: {other} interpolated at A's held-out cue-on, mean over "
-                                           f"{len(pts)} targets (pp)", "observed": obs, "p_sign_flip": p})
-            pd.DataFrame(crow).to_csv(os.path.join(d, "burden_curve_tests_seed42.csv"), index=False)
-        if seed == PRIMARY_SEED:
-            names = [n for n in (A_, D_, M_) if any(k[1] == n for k in keys)]
-            fk = [f"x{m:g}" for m in FA_MULT]
-            rows, lead = [], {}
-            for n in names:
-                for key in fk:
-                    c = allc[("frontier", n, key)]
-                    lead[(n, key)] = mb.light_counts(ev, c)["timely_lead1"]
-                    rows.append({"controller": n, "false_delivery_budget": f"{key} registered D",
-                                 **m3.pooled(ev.counts(c))})
-            fr = pd.DataFrame(rows)
-            fr.insert(0, "cohort", LABEL[cohort])
-            fr.to_csv(os.path.join(d, "frontier_seed42.csv"), index=False)
-            E = mb.light_counts(ev, allc[("frontier", A_, fk[0])])["episodes"].sum()
-            trows = []
-            for other in names[1:]:
-                for key in fk:
-                    obs, p = m3.sign_flip(lead[(A_, key)] - lead[(other, key)], E / 100, rng, n=N_FLIP)
-                    trows.append({"comparison": f"A - {other}", "false_delivery_budget": key, "observed": obs,
+            for variant, pts, xname in (("burden", ["primary"] + [f"{t:.2f}" for t in CURVE], "cue-on"),
+                                        ("frontier", [f"x{m:g}" for m in FA_MULT], "false-delivery rate")):
+                rows, lead, xv, pcount = [], {}, {}, {}
+                for n in names:
+                    for key in pts:
+                        c = allc[(variant, n, key)]
+                        lc = mb.light_counts(ev, c)
+                        lead[(n, key)] = lc["timely_lead1"]
+                        xv[(n, key)] = float(c.mean()) if variant == "burden" else \
+                            float(lc["fd"].sum() / (lc["windows"].sum() * 0.5 / 3600))
+                        pcount[f"{n} | {key}"] = lc["timely_lead1"]
+                        rows.append({"controller": n, "point": key, **m3.pooled(ev.counts(c))})
+                tab = pd.DataFrame(rows)
+                tab.insert(0, "cohort", LABEL[cohort])
+                tab.to_csv(os.path.join(d, f"{'burden_curve' if variant == 'burden' else 'frontier'}_seed42.csv"),
+                           index=False)
+                pc = pd.DataFrame(pcount)
+                pc.insert(0, "episodes", mb.light_counts(ev, allc[("burden", A_, "primary")])["episodes"])
+                pc.insert(0, "subject", ev.subjects)
+                pc.to_csv(os.path.join(d, f"{variant}_points_patient_counts_seed42.csv"), index=False)
+                trows = []
+                for x, o in pairs:
+                    for key in pts:
+                        obs, p = m3.sign_flip(lead[(x, key)] - lead[(o, key)], E / 100, rng, n=N_FLIP)
+                        trows.append({"comparison": f"{x} - {o}", "point": key, "observed": obs, "p_sign_flip": p})
+                    obs, p = m3.sign_flip(np.mean([lead[(x, k)] - lead[(o, k)] for k in pts], axis=0), E / 100, rng,
+                                          n=N_FLIP)
+                    trows.append({"comparison": f"{x} - {o}", "point": "mean", "observed": obs, "p_sign_flip": p})
+                    xs, cs = [xv[(o, k)] for k in pts], [lead[(o, k)] for k in pts]
+                    per = [lead[(x, k)] - interp_counts(xs, cs, xv[(x, k)]) for k in pts]
+                    obs, p = m3.sign_flip(np.mean(per, axis=0), E / 100, rng, n=N_FLIP)
+                    trows.append({"comparison": f"{x} - {o} at {x}'s held-out {xname} ({o} interpolated, held at its "
+                                                f"last point beyond its range)", "point": "mean", "observed": obs,
                                   "p_sign_flip": p})
-                diff = np.mean([lead[(A_, k)] - lead[(other, k)] for k in fk], axis=0)
-                obs, p = m3.sign_flip(diff, E / 100, rng, n=N_FLIP)
-                trows.append({"comparison": f"A - {other}", "false_delivery_budget": f"mean over {fk}",
-                              "observed": obs, "p_sign_flip": p})
-            pd.DataFrame(trows).to_csv(os.path.join(d, "frontier_tests_seed42.csv"), index=False)
+                pd.DataFrame(trows).to_csv(os.path.join(d, f"{'burden_curve' if variant == 'burden' else 'frontier'}"
+                                                           f"_tests_seed42.csv"), index=False)
         log(cohort, f"budget seed {seed} done ({(time.time() - t0) / 60:.1f} min): " + " | ".join(log_parts))
 
 def stage_pooled():
     rows, rng = [], np.random.default_rng(9000)
     for variant in ("dual", "burden"):
-        tabs = [pd.read_csv(f) for c in LABEL
+        tabs = [pd.read_csv(f) for c in ORIG
                 for f in [os.path.join(OUT, c, f"{variant}_patient_counts_seed{PRIMARY_SEED}.csv")] if os.path.exists(f)]
         for o in (D_, M_):
             use = [t for t in tabs if o in t]
@@ -445,24 +458,69 @@ def stage_pooled():
     df.to_csv(os.path.join(OUT, "pooled_cohorts_seed42.csv"), index=False)
     return df
 
-def holm_family(name):
+def holm_family(name, cohorts=ORIG, prefix="A"):
     rows = []
-    for c in LABEL:
+    for c in cohorts:
         f = os.path.join(OUT, c, f"{name}_seed{PRIMARY_SEED}.csv")
         if not os.path.exists(f):
             sys.exit(f"seed-42 results of '{c}' are missing; run that cohort first.")
         rows.append(pd.read_csv(f))
     df = pd.concat(rows, ignore_index=True)
+    df = df[df["hypothesis"].str.startswith(prefix)].reset_index(drop=True)
     ok = df["p_raw"].notna()
-    df["p_holm_8"] = m3.holm(df["p_raw"].fillna(1.0).to_numpy())
-    df.loc[~ok, "p_holm_8"] = np.nan
-    df["result"] = np.where(df["p_holm_8"] <= 0.05, "supported", np.where(ok, "not supported", "not tested"))
+    df["p_holm"] = m3.holm(df["p_raw"].fillna(1.0).to_numpy())
+    df.loc[~ok, "p_holm"] = np.nan
+    df["result"] = np.where(df["p_holm"] <= 0.05, "supported", np.where(ok, "not supported", "not tested"))
     return df
+
+def stage_brace_final():
+    have = [c for c in LABEL if os.path.exists(os.path.join(OUT, c, "frontier_points_patient_counts_seed42.csv"))]
+    rows, rng = [], np.random.default_rng(9100)
+    for c in have:
+        ft = pd.read_csv(os.path.join(OUT, c, "frontier_tests_seed42.csv"))
+        hd = pd.read_csv(os.path.join(OUT, c, "hypotheses_dual_seed42.csv"))
+        if "point" not in ft:
+            continue
+        for comp in (f"{BR_} - {D_}", f"{BR_} - {A_}", f"{BR_} - {DR_}", f"{DR_} - {D_}", f"{A_} - {D_}"):
+            q = ft[(ft.comparison == comp) & (ft.point == "mean")]
+            if len(q):
+                rows.append({"cohort": LABEL[c], "set": "validation" if c in VAL else "development",
+                             "test": f"frontier mean: {comp}", "observed": q.observed.iloc[0], "p_raw": q.p_sign_flip.iloc[0]})
+        for h in ("B1 BRACE vs chance", "B2 BRACE vs detection model", "B4 BRACE vs A", "B5 BRACE vs D*-REL"):
+            q = hd[hd.hypothesis == h]
+            if len(q):
+                rows.append({"cohort": LABEL[c], "set": "validation" if c in VAL else "development",
+                             "test": f"strict budget: {h}", "observed": q.observed.iloc[0], "p_raw": q.p_raw.iloc[0]})
+    df = pd.DataFrame(rows)
+    if df.empty:
+        sys.exit("no BRACE results yet; run the budget stage first.")
+    main = (df["set"] == "validation") & (df["test"] == f"frontier mean: {BR_} - {D_}")
+    if main.any():
+        df.loc[main, "p_holm_validation"] = m3.holm(df.loc[main, "p_raw"].fillna(1.0).to_numpy())
+    df.to_csv(os.path.join(OUT, "brace_results_seed42.csv"), index=False)
+    pooled = []
+    for label, cs in (("validation", [c for c in have if c in VAL]), ("development", [c for c in have if c in DEV]),
+                      ("all", have)):
+        for variant, key in (("frontier", "mean"), ("frontier", "x1")):
+            diffs, E = [], 0.0
+            for c in cs:
+                t = pd.read_csv(os.path.join(OUT, c, f"{variant}_points_patient_counts_seed42.csv"))
+                keys = [f"x{m:g}" for m in FA_MULT] if key == "mean" else [key]
+                diffs.append(np.mean([t[f"{BR_} | {k}"] - t[f"{D_} | {k}"] for k in keys], axis=0))
+                E += t["episodes"].sum()
+            if diffs:
+                obs, p = m3.sign_flip(np.concatenate(diffs), E / 100, rng, n=N_FLIP)
+                pooled.append({"cohorts": label, "n_cohorts": len(cs), "comparison": f"BRACE - D*, frontier {key}",
+                               "patients": int(sum(len(x) for x in diffs)), "episodes": int(E), "observed": obs,
+                               "p_sign_flip": p})
+    pd.DataFrame(pooled).to_csv(os.path.join(OUT, "brace_pooled_seed42.csv"), index=False)
+    print(df.to_string(index=False))
+    print(pd.DataFrame(pooled).to_string(index=False))
 
 def stage_final():
     df = holm_family("hypotheses_dual")
     df.to_csv(os.path.join(OUT, "hypotheses_all_cohorts_seed42.csv"), index=False)
-    print(df[["cohort", "hypothesis", "observed", "p_raw", "p_holm_8", "result"]].to_string(index=False))
+    print(df[["cohort", "hypothesis", "observed", "p_raw", "p_holm", "result"]].to_string(index=False))
     holm_family("hypotheses_burden").to_csv(os.path.join(OUT, "hypotheses_burden_only_all_cohorts_seed42.csv"),
                                              index=False)
     holm_family("hypotheses").to_csv(os.path.join(OUT, "hypotheses_first_operating_rule_all_cohorts_seed42.csv"),
@@ -471,16 +529,20 @@ def stage_final():
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", nargs="?", default="all", choices=["all", "run", "budget", "final"])
+    ap.add_argument("stage", nargs="?", default="all", choices=["all", "run", "budget", "final", "brace"])
     ap.add_argument("--cohort", choices=list(LABEL))
     a = ap.parse_args()
     os.makedirs(OUT, exist_ok=True)
-    if a.stage == "final":
-        stage_final()
+    if a.stage in ("final", "brace"):
+        stage_final() if a.stage == "final" else stage_brace_final()
         sys.exit(0)
     if not a.cohort:
         sys.exit("--cohort is required")
-    for st in (("run", "budget") if a.stage == "all" else (a.stage,)):
-        log(a.cohort, f"stage {st} started (plan commit {PLAN_COMMIT}{', QUICK TEST' if QUICK else ''}) on {platform.node()}")
-        stage_run(a.cohort) if st == "run" else stage_budget(a.cohort)
-        log(a.cohort, f"stage {st} finished")
+    log(a.cohort, f"stage {a.stage} started (plan commit {PLAN_COMMIT}{', QUICK TEST' if QUICK else ''}) on {platform.node()}")
+    parts = cohort_parts(a.cohort)
+    for seed in SEEDS:
+        if a.stage in ("all", "run"):
+            stage_run(a.cohort, [seed], parts)
+        if a.stage in ("all", "budget"):
+            stage_budget(a.cohort, [seed], parts)
+    log(a.cohort, f"stage {a.stage} finished")

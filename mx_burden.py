@@ -71,6 +71,10 @@ def smooth(ev, score, k):
     a = np.maximum(i - k + 1, ev.seg_start)
     return (cs[i + 1] - cs[a]) / (i + 1 - a)
 
+def relative(ev, score, w):
+    s = np.asarray(score, float)
+    return 1.0 / (1.0 + np.exp(-4.0 * (s - smooth(ev, s, w))))
+
 def prepare(ev, score, u):
     return {k: tiebreak(ev, smooth(ev, score, k), u) for k in SMOOTH}
 
@@ -139,7 +143,7 @@ def markov_fast(n, rng, p, L):
         pos = int(ends[-1])
     return np.cumsum(out)[:-1] > 0
 
-def bca_levels(num, den, scale, floor, hours, rng, n_boot, levels):
+def bca_levels(num, den, scale, floor, hours, rng, n_boot, levels, idx=None):
     num, den = np.asarray(num, float), np.asarray(den, float)
     n = len(num)
 
@@ -149,7 +153,8 @@ def bca_levels(num, den, scale, floor, hours, rng, n_boot, levels):
         sd = np.maximum(sd, floor) if floor is not None else sd
         return scale * sn / sd
     theta = float(stat(num.sum(), den.sum()))
-    idx = rng.integers(0, n, (n_boot, n))
+    if idx is None:
+        idx = rng.integers(0, n, (n_boot, n))
     boots = stat(num[idx].sum(1), den[idx].sum(1))
     jack = stat(num.sum() - num, den.sum() - den)
     z0 = norm.ppf(np.clip((boots < theta).mean() + 0.5 * (boots == theta).mean(), 1e-6, 1 - 1e-6))
@@ -172,9 +177,10 @@ def calibrate(ev, params, items, rng, reps=400, n_boot=2000):
     rec = {key: {"lo": [], "hi": [], "num": 0.0, "den": 0.0} for key, *_ in items}
     for r in range(2 * reps):
         cnt = {nm: light_counts(ev, markov_fast(ev.n, rng, *pl)) for nm, pl in params.items()}
+        idx = rng.integers(0, ev._ns, (n_boot, ev._ns))
         for key, a, b, metric in items:
             num, den, scale, floor, hours = _parts(cnt[a], metric, None if b is None else cnt[b])
-            _, lo, hi = bca_levels(num, den, scale, floor, hours, rng, n_boot, LEVELS)
+            _, lo, hi = bca_levels(num, den, scale, floor, hours, rng, n_boot, LEVELS, idx)
             rec[key]["lo"].append(lo)
             rec[key]["hi"].append(hi)
             rec[key]["num"] += num.sum()

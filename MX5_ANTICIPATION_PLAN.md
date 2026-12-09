@@ -195,5 +195,23 @@ Added after the equal-burden runs of FoG-STAR and tdcsfog and before the Twente 
 
 ## Amendment 4 (9 December 2026)
 
-**False-alarm frontier.** A single false-delivery budget, the one of the registered D, shows the comparison at one point of the trade-off between timely activation and false deliveries. The comparison is therefore made along a frontier. At the cue-on target, each controller's operating point is chosen as in Amendment 3, for false-delivery budgets of 1, 1.5, 2, 3, 4 and 6 times the registered D's out-of-fold rate. A is compared with D* and B-MOVE* at each budget, and by the mean difference over the six budgets (patient sign flip). The single-budget result of Amendment 3 is the first point of the frontier.
+**False-alarm frontier.** A single false-delivery budget, the one of the registered D, shows the comparison at one point of the trade-off between timely activation and false deliveries. The comparison is therefore made along a frontier. At the cue-on target, each controller's operating point is chosen as in Amendment 3, for false-delivery budgets of 1, 1.5, 2, 3, 4 and 6 times the registered D's out-of-fold rate. A is compared with D* and B-MOVE* at each budget, and by the mean difference over the six budgets (patient sign flip). The single-budget result of Amendment 3 is the first point of the frontier. Because held-out false-delivery rates can differ between controllers at the same budget, A is also compared with each comparator at A's held-out false-delivery rate. The comparator's frontier is interpolated there, and held at its last point beyond its range.
+
+---
+
+## Part B: BRACE (9 December 2026)
+
+**Aim.** Build a controller that anticipates freezing more often than detection-based controllers at the same cue time and the same false-alarm rate.
+
+**Model.** BRACE (Baseline-Relative Anticipatory Cueing under alarm-budget Constraints) has three components:
+1. An anticipation-targeted model (A, §3).
+2. A baseline-relative score: the departure of A's score from its own causal mean over the preceding 15, 30 or 60 s of the recording, mapped to (0, 1). The window is chosen within the training patients of each fold.
+3. An operating point constrained by two budgets: cue time and false deliveries (Amendments 3–4).
+
+**Development and validation.** tdcsfog and FoG-STAR were used for development; the components were compared there. Twente, Multimodal FoG, DAPHNET and defog form the validation set.
+
+**Outcomes.**
+- **Main outcome:** BRACE minus D* in timely activation, averaged over the false-alarm frontier, in each validation cohort (Holm over the validation cohorts). The validation cohorts are also pooled (patient sign flip).
+- **Secondary outcomes:** the strict-budget point; BRACE versus chance; and the 2 × 2 ablation of training target (detection, anticipation) × score (absolute, baseline-relative), that is D*, D*-REL, A and BRACE. Burden curves are also reported.
+- **Order of runs:** within each cohort, seed 42 is completed (A and the budget stage) before seeds 1–4.
 
