@@ -135,3 +135,23 @@ How the tests are run:
 
 - The plan was written after the detection results of MX-3 were seen (§2). The confirmatory tests use only outputs created after registration.
 - Burden matching uses the training-side cue-on time. The held-out cue-on time and false deliveries may still differ, and they are reported.
+
+---
+
+## Amendment 1 (9 December 2026)
+
+Added after registration (commit 832cec8) and before the run.
+
+**Results seen since registration.** The MX-4 seed-42 results of defog, tdcsfog and FoG-STAR were seen after the MX-5 code was written and before it was run. No MX-5 output on a full cohort existed at that point.
+
+**Smoke test.** The code was tested to check that every stage runs. The test used at most 6 patients per cohort, 10 trees and reduced replicate counts. Its outputs are not used. Only its log lines and summary tables were displayed.
+
+**Reference for tdcsfog.** MX-4 found no eligible reference for timely activation in tdcsfog (MX-4 Amendment 2). A1 is therefore not tested in tdcsfog. It stays in the family of eight with p = 1, so the other seven tests are adjusted over eight. It is reported as "not tested".
+
+**Implementation details fixed before the run.**
+
+- **Burden target:** the cue-on time of D on the training patients, computed from D's stored out-of-fold scores and its stored operating point.
+- **Out-of-fold scores of A:** the inner folds use the same training patients and the same grouped 3-fold split as D in that fold.
+- **B-MOVE in FoG-STAR:** trained on eligible non-FoG windows with the MX-3 §5.3 target. Its operating point is the grid point whose out-of-fold cue-on time is closest to the burden target.
+- **Lead time:** the number of consecutive cue-on windows ending at the window before onset, in 0.5 s steps. Runs longer than 4 s are grouped.
+- **Other seeds:** seeds 1–4 run when the detection controller of that seed exists.

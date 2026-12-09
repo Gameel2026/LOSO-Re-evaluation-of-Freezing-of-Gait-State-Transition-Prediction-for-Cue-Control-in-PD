@@ -228,3 +228,13 @@ While the code was being written, it was smoke-tested to check that every stage 
 - **Window annotations:** the FoG type of a window is the most frequent annotated type among its FoG samples. Medication state comes from the recording's metadata. defog recordings without an event type have no FoG type and are left out of the type strata.
 - **FoG-STAR:** task recordings shorter than 2 s are skipped.
 - **Running the cohorts:** each cohort runs on its own and writes to its own folder. The `final` stage applies the Holm correction once the seed-42 results of all five cohorts are present.
+
+---
+
+## Amendment 2 (9 December 2026)
+
+Added after the reference and primary stages of defog, tdcsfog and FoG-STAR were run, and before the `final` stage. The seed-42 results of these three cohorts had been seen.
+
+**Reference eligibility in tdcsfog.** No reference met the eligibility rule of §5.3 for timely activation in tdcsfog. All three exceeded the tolerance under G-TASK. K2 is therefore not tested against chance in tdcsfog, following the rule of MX-3 §6.3. The validation table is reported in full.
+
+**Holm family.** A hypothesis that cannot be tested stays in the family of 15 with p = 1. The other hypotheses are therefore adjusted over all 15, as §7 states. It is reported as "not tested".

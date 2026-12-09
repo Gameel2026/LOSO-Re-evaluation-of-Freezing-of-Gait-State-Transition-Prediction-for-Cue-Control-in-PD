@@ -663,7 +663,8 @@ def stage_final():
         rows.append(pd.read_csv(f))
     df = pd.concat(rows, ignore_index=True)
     ok = df["p_raw"].notna()
-    df.loc[ok, "p_holm_15"] = m3.holm(df.loc[ok, "p_raw"].to_numpy())
+    df["p_holm_15"] = m3.holm(df["p_raw"].fillna(1.0).to_numpy())
+    df.loc[~ok, "p_holm_15"] = np.nan
     df["result"] = np.where(df["p_holm_15"] <= 0.05, "supported", np.where(ok, "not supported", "not tested"))
     df.to_csv(os.path.join(OUT, "hypotheses_all_cohorts_seed42.csv"), index=False)
     print(df[["cohort", "hypothesis", "p_raw", "p_holm_15", "result"]].to_string(index=False))
