@@ -385,7 +385,7 @@ def run(cohort, meta, sig, seed, rep="F4", pre_w=PRE_W, with_fi=False, with_sing
 
 class FastRefs:
 
-    def __init__(self, ev, act_ref):
+    def __init__(self, ev, act_ref, element=None):
         self.ev = ev
         self.base = m3.Refs(ev, act_ref)
         E = len(ev.es)
@@ -403,6 +403,29 @@ class FastRefs:
         self.seg_n = b.seg_of[self.need]
         self.g_n = b.gid[self.need]
         self.rank_n = b.rank[self.need]
+        self.al = None
+        if element is not None:
+            el = np.asarray(element)
+            start = ev.first | np.r_[True, el[1:] != el[:-1]]
+            inst = np.cumsum(start) - 1
+            ist = np.flatnonzero(start)
+            self.al = {"inst_n": inst[self.need], "off_n": (np.arange(ev.n) - ist[inst])[self.need], "ist": ist,
+                       "ilen": np.diff(np.r_[ist, ev.n]), "ityp": el[ist], "ipat": ev.subj[ist]}
+
+    def _donors(self, rng):
+        a = self.al
+        donor = np.arange(len(a["ist"]))
+        for t in np.unique(a["ityp"]):
+            idx = np.flatnonzero(a["ityp"] == t)
+            if len(idx) < 2:
+                continue
+            for _ in range(20):
+                p = rng.permutation(idx)
+                d = np.roll(p, -1)
+                if not np.any(a["ipat"][p] == a["ipat"][d]):
+                    break
+            donor[p] = d
+        return donor
 
     def _metrics(self, v):
         ev = self.ev
@@ -415,6 +438,10 @@ class FastRefs:
 
     def surrogate_values(self, name, cue, rng):
         b = self.base
+        if name == "R-ALIGN":
+            a = self.al
+            j = self._donors(rng)[a["inst_n"]]
+            return cue[a["ist"][j] + a["off_n"] % a["ilen"][j]]
         if name in ("R-CS", "R-J4"):
             L = b.seglen_by_id
             if name == "R-CS":
@@ -492,7 +519,7 @@ def stage_refs(cohort):
     json.dump(info, open(os.path.join(d, "cohort_description.json"), "w"), indent=2, default=str)
     y2 = meta["y2"].to_numpy()
     ev = m3.Ev(meta, y2, np.arange(len(meta)))
-    refs = FastRefs(ev, meta["act_ref"].to_numpy())
+    refs = FastRefs(ev, meta["act_ref"].to_numpy(), meta["element"].to_numpy())
     rng = np.random.default_rng(20261209)
     element = meta["element"].to_numpy()
     gens = {"G0": lambda: m3.gen_G0(ev, rng), "G-TASK": lambda: gen_gtask(ev, element, rng),
@@ -545,7 +572,7 @@ def hypotheses(cohort, meta, out, seed, rng):
     y2 = meta["y2"].to_numpy()
     ev = m3.Ev(meta, y2, np.arange(len(meta)))
     prim = json.load(open(os.path.join(d, "refs_primary.json")))["primary_reference"]
-    refs = FastRefs(ev, meta["act_ref"].to_numpy())
+    refs = FastRefs(ev, meta["act_ref"].to_numpy(), meta["element"].to_numpy())
     cue = out["cues"]
     rows = []
     for h, metric in (("K1 detection", "coverage_%"), ("K2 anticipation", "timely_lead1_%")):
@@ -612,6 +639,84 @@ def stage_primary(cohort, seeds=(PRIMARY_SEED,)):
                   open(os.path.join(d, f"runtime_seed{seed}.json"), "w"), indent=2)
         log(cohort, f"seed {seed} done: " + "; ".join(f"{r.hypothesis}: p={r.p_raw:.4g}" for r in hyp.itertuples()))
 
+def select_primary(rate):
+    primary = {}
+    for m, g in rate.groupby("metric"):
+        el = g[g.eligible]
+        if len(el) == 0:
+            primary[m] = None
+        else:
+            el = el.assign(tie=(el.reference == "R-STRAT").astype(int)).sort_values(["G-ANT", "tie"], ascending=False)
+            primary[m] = el.iloc[0]["reference"]
+    return primary
+
+def stage_refs_align(cohort):
+    d = os.path.join(OUT, cohort)
+    meta, sig, info = build(cohort)
+    y2 = meta["y2"].to_numpy()
+    ev = m3.Ev(meta, y2, np.arange(len(meta)))
+    element = meta["element"].to_numpy()
+    refs = FastRefs(ev, meta["act_ref"].to_numpy(), element)
+    rng = np.random.default_rng(20261212)
+    gens = {"G0": lambda: m3.gen_G0(ev, rng), "G-TASK": lambda: gen_gtask(ev, element, rng),
+            "G-ANT": lambda: m3.gen_GANT(ev, rng)}
+    if cohort == "fogstar":
+        gens["G-ACT"] = lambda: m3.gen_GACT(ev, meta["act"].to_numpy(), rng)
+    rows = []
+    for g, fn in gens.items():
+        t0 = time.time()
+        for rep in range(N_NULL_REPS):
+            for k, (obs, mu, q95, p) in refs.test("R-ALIGN", fn(), N_REF_SURR, rng).items():
+                rows.append({"generator": g, "rep": rep, "reference": "R-ALIGN", "metric": k, "p": p})
+        log(cohort, f"refs R-ALIGN: {g} done ({(time.time() - t0) / 60:.1f} min)")
+    for f in ("refs_validation.csv", "refs_primary.json"):
+        first = os.path.join(d, f.replace(".", "_first.", 1))
+        if not os.path.exists(first):
+            os.replace(os.path.join(d, f), first)
+    df = pd.concat([pd.read_csv(os.path.join(d, "refs_raw_pvalues.csv")), pd.DataFrame(rows)], ignore_index=True)
+    df.to_csv(os.path.join(d, "refs_raw_pvalues_with_align.csv"), index=False)
+    rate = df.assign(rej=df.p <= 0.05).groupby(["generator", "reference", "metric"])["rej"].mean().unstack(0)
+    tol = 0.05 + 2 * np.sqrt(0.05 * 0.95 / N_NULL_REPS)
+    nulls = [g for g in gens if g != "G-ANT"]
+    rate["eligible"] = (rate[nulls] <= tol).all(axis=1)
+    rate = rate.reset_index()
+    rate.to_csv(os.path.join(d, "refs_validation.csv"), index=False)
+    primary = select_primary(rate)
+    json.dump({"primary_reference": primary, "tolerance": tol, "plan_commit": PLAN_COMMIT},
+              open(os.path.join(d, "refs_primary.json"), "w"), indent=2)
+    log(cohort, f"refs with R-ALIGN: primary reference {primary}")
+
+def stage_tests(cohort):
+    d = os.path.join(OUT, cohort)
+    meta, sig, info = build(cohort)
+    y2 = meta["y2"].to_numpy()
+    ev = m3.Ev(meta, y2, np.arange(len(meta)))
+    old = json.load(open(os.path.join(d, "refs_primary_first.json")))["primary_reference"]
+    new = json.load(open(os.path.join(d, "refs_primary.json")))["primary_reference"]
+    hf, first = os.path.join(d, f"hypotheses_seed{PRIMARY_SEED}.csv"), os.path.join(d, f"hypotheses_seed{PRIMARY_SEED}_first.csv")
+    if not os.path.exists(first):
+        os.replace(hf, first)
+    hyp = pd.read_csv(first)
+    cue = pickle.load(open(os.path.join(d, "checkpoints", f"run_F4_pre8_seed{PRIMARY_SEED}.pkl"), "rb"))["cues"]
+    refs = FastRefs(ev, meta["act_ref"].to_numpy(), meta["element"].to_numpy())
+    rng = np.random.default_rng(PRIMARY_SEED + 3000)
+    for h, metric in (("K1 detection", "coverage_%"), ("K2 anticipation", "timely_lead1_%")):
+        if old.get(metric) == new.get(metric):
+            continue
+        i = hyp.index[hyp.hypothesis == h][0]
+        r = new.get(metric)
+        if r is None:
+            row = {"comparison": "no eligible chance reference", "observed": np.nan, "reference_mean": np.nan,
+                   "reference_95th": np.nan, "difference": np.nan, "p_raw": np.nan}
+        else:
+            obs, mu, q95, p = refs.test(r, cue["controller"], N_TEST_SURR, rng)[metric]
+            row = {"comparison": f"controller vs {r}", "observed": obs, "reference_mean": mu,
+                   "reference_95th": q95, "difference": obs - mu, "p_raw": p}
+        for k, v in row.items():
+            hyp.loc[i, k] = v
+    hyp.to_csv(hf, index=False)
+    log(cohort, "tests: " + "; ".join(f"{r.hypothesis}: {r.comparison}, p={r.p_raw:.4g}" for r in hyp.itertuples()))
+
 def stage_secondary(cohort):
     d = os.path.join(OUT, cohort)
     meta, sig, info = build(cohort)
@@ -671,7 +776,7 @@ def stage_final():
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=["refs", "primary", "seeds", "secondary", "all", "final"])
+    ap.add_argument("stage", choices=["refs", "primary", "seeds", "secondary", "all", "final", "align"])
     ap.add_argument("--cohort", choices=list(COHORTS))
     a = ap.parse_args()
     if a.stage != "final" and not a.cohort:
@@ -681,6 +786,11 @@ if __name__ == "__main__":
         stage_final()
         sys.exit(0)
     log(a.cohort, f"stage {a.stage} started (plan commit {PLAN_COMMIT}{', QUICK TEST' if QUICK else ''}) on {platform.node()}")
+    if a.stage == "align":
+        stage_refs_align(a.cohort)
+        stage_tests(a.cohort)
+        log(a.cohort, "stage align finished")
+        sys.exit(0)
     stages = ["refs", "primary", "seeds", "secondary"] if a.stage == "all" else [a.stage]
     for st in stages:
         if st == "refs":

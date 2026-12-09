@@ -244,3 +244,11 @@ Added after the reference and primary stages of defog, tdcsfog and FoG-STAR were
 ## Amendment 3 (9 December 2026)
 
 **Calibrated intervals.** Intervals are also reported with a calibrated nominal level, as in MX-5 Amendment 2. The calibration uses cue processes with each controller's own cue-on time and mean run length on the cohort's label structure. The uncalibrated 95% interval is reported next to it.
+
+---
+
+## Amendment 4 (9 December 2026)
+
+**Protocol-aligned reference (R-ALIGN).** In tdcsfog no reference was eligible for timely activation, because all three exceeded the tolerance under the protocol-locked null (G-TASK). R-ALIGN gives each task-element instance the cue of another instance of the same element type, from another patient where possible, aligned by time since element start. A protocol-locked cue keeps its timing under this surrogate. A cue that anticipates a patient's own episodes does not.
+
+R-ALIGN is validated in every cohort with the generators and tolerance of §5.3 and added to the candidate references. The primary reference is selected again by the same rule. K1 and K2 are re-tested only where the primary reference changed. The first validation table, primary references and hypothesis table are kept and reported.

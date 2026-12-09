@@ -144,7 +144,8 @@ def hypotheses(cohort, parts, cues, seed, rng):
     if ref is None:
         rows.append({"hypothesis": "A1 vs chance", "comparison": "no eligible chance reference", "p_raw": np.nan})
     else:
-        refs = m4.FastRefs(ev, meta["act_ref"].to_numpy())
+        refs = m4.FastRefs(ev, meta["act_ref"].to_numpy(),
+                           meta["element"].to_numpy() if "element" in meta else None)
         obs, mu, q95, p = refs.test(ref, cues["A anticipation controller"], N_TEST_SURR, rng)["timely_lead1_%"]
         rows.append({"hypothesis": "A1 vs chance", "comparison": f"A vs {ref}", "observed": obs,
                      "reference_mean": mu, "reference_95th": q95, "difference": obs - mu, "p_raw": p})
@@ -286,7 +287,8 @@ def budget_tests(parts, ev, cues, rng):
     if ref is None:
         rows.append({"hypothesis": "A1 vs chance", "comparison": "no eligible chance reference", "p_raw": np.nan})
     else:
-        refs = m4.FastRefs(ev, parts["meta"]["act_ref"].to_numpy())
+        refs = m4.FastRefs(ev, parts["meta"]["act_ref"].to_numpy(),
+                           parts["meta"]["element"].to_numpy() if "element" in parts["meta"] else None)
         obs, mu, q95, p = refs.test(ref, cues[A_], N_TEST_SURR, rng)["timely_lead1_%"]
         rows.append({"hypothesis": "A1 vs chance", "comparison": f"A vs {ref}", "observed": obs,
                      "reference_mean": mu, "reference_95th": q95, "difference": obs - mu, "p_raw": p})
