@@ -171,3 +171,20 @@ Added after the seed-42 runs of FoG-STAR and tdcsfog and before the Twente run.
 - **Burden curve (secondary):** the same rule at cue-on times of 5, 10, 15, 20, 30, 40 and 50%. A is compared with D* and B-MOVE* by the mean difference over these points (patient sign flip).
 
 **Calibrated intervals.** Under G0 the 95% BCa interval covered less than 95% in some cohorts. The nominal level is therefore calibrated (Loh 1987). For each controller, cue processes with its own cue-on time and mean run length are generated on the cohort's label structure. The smallest level from 95% to 99.9% whose coverage reaches 95% in 400 replicates is used. Its coverage is verified in 400 further replicates. Differences between controllers are calibrated the same way. The uncalibrated 95% interval is reported next to it. The same procedure is applied to the MX-3 and MX-4 intervals.
+
+---
+
+## Amendment 3 (9 December 2026)
+
+Added after the equal-burden runs of FoG-STAR and tdcsfog and before the Twente run.
+
+**False-alarm budget.** At equal cue-on time, A produced more false deliveries than D*. About half of A's false deliveries lasted 1 s or less. The confirmatory comparison therefore gives every controller two budgets taken from the registered D in the same fold: its out-of-fold cue-on time and its out-of-fold false deliveries per hour.
+
+**Candidate operating points.** Score smoothing (causal mean over 1, 2, 4 or 8 windows) is crossed with hysteresis gaps 0–0.3. Each candidate is set to the cue-on target as in Amendment 2. Among candidates within the false-delivery budget, the one with the highest out-of-fold timely activation is kept. If none is within the budget, the candidate with the fewest false deliveries is kept.
+
+**Other analyses.**
+- The cue-on-only variant (same candidate set, no false-delivery budget) and the burden curve are reported as secondary analyses.
+- Because held-out cue-on time can differ from the training target, the curve comparison is also made with the comparator interpolated at A's held-out cue-on time.
+- A pooled test across cohorts (patient sign flip) is added as a secondary analysis.
+
+**Calibration margin.** The calibrated level is the smallest level whose coverage in the selection replicates reaches 95% plus a one-sided 90% Monte Carlo margin (96.4% with 400 replicates). This keeps the coverage in the verification replicates at or above 95%. The same rule applies to the MX-3 and MX-4 intervals.

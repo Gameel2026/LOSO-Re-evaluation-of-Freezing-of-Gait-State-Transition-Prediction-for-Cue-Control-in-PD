@@ -60,32 +60,57 @@ def tiebreak(ev, score, u):
 def cue_at(ev, s, th, g):
     return ev.hyst(s, th, max(th - g, 0.0))
 
-def match(ev_tr, s_tr, target):
+SMOOTH = (1, 2, 4, 8)
+
+def smooth(ev, score, k):
+    s = np.asarray(score, float)
+    if k == 1:
+        return s
+    cs = np.r_[0.0, np.cumsum(s)]
+    i = np.arange(ev.n)
+    a = np.maximum(i - k + 1, ev.seg_start)
+    return (cs[i + 1] - cs[a]) / (i + 1 - a)
+
+def prepare(ev, score, u):
+    return {k: tiebreak(ev, smooth(ev, score, k), u) for k in SMOOTH}
+
+def fa_rate(ev, cue):
+    return float(false_deliveries(ev, cue).sum() / (ev.n * 0.5 / 3600))
+
+def match(ev_tr, S_tr, target, fa_budget=None):
     tol = max(0.005, 0.05 * target)
-    vals = np.r_[np.unique(s_tr), np.inf]
     cands = []
-    for g in HGAPS:
-        on_at = lambda k: cue_at(ev_tr, s_tr, vals[k], g)
-        lo, hi = 0, len(vals) - 1
-        while hi - lo > 1:
-            mid = (lo + hi) // 2
-            if on_at(mid).mean() > target:
-                lo = mid
-            else:
-                hi = mid
-        best = None
-        for k in (lo, hi):
-            cue = on_at(k)
-            on = float(cue.mean())
-            if best is None or abs(on - target) < best[0]:
-                best = (abs(on - target), float(vals[k]), on, cue)
-        dist, th, on, cue = best
-        lead = m3.fast_metrics(ev_tr, cue)["timely_lead1_%"]
-        cands.append({"theta_on": th, "gap": g, "oof_cue_on": on, "oof_timely_lead1_%": lead, "dist": dist})
+    for k, s_tr in S_tr.items():
+        vals = np.r_[np.unique(s_tr), np.inf]
+        for g in HGAPS:
+            lo, hi = 0, len(vals) - 1
+            while hi - lo > 1:
+                mid = (lo + hi) // 2
+                if cue_at(ev_tr, s_tr, vals[mid], g).mean() > target:
+                    lo = mid
+                else:
+                    hi = mid
+            best = None
+            for q in (lo, hi):
+                cue = cue_at(ev_tr, s_tr, vals[q], g)
+                on = float(cue.mean())
+                if best is None or abs(on - target) < best[0]:
+                    best = (abs(on - target), float(vals[q]), on, cue)
+            dist, th, on, cue = best
+            cands.append({"smooth": k, "theta_on": th, "gap": g, "oof_cue_on": on, "dist": dist,
+                          "oof_timely_lead1_%": float(m3.fast_metrics(ev_tr, cue)["timely_lead1_%"]),
+                          "oof_false_deliveries_per_h": fa_rate(ev_tr, cue) if fa_budget is not None else np.nan})
     ok = [c for c in cands if c["dist"] <= tol]
-    if ok:
-        return max(ok, key=lambda c: (round(c["oof_timely_lead1_%"], 9), -c["dist"], -c["gap"]))
-    return min(cands, key=lambda c: (c["dist"], c["gap"]))
+    if not ok:
+        return min(cands, key=lambda c: (c["dist"], c["smooth"], c["gap"]))
+    rank = lambda c: (round(c["oof_timely_lead1_%"], 9), -c["oof_false_deliveries_per_h"] if fa_budget is not None
+                      else 0.0, -c["dist"], -c["smooth"], -c["gap"])
+    if fa_budget is None:
+        return max(ok, key=rank)
+    okf = [c for c in ok if c["oof_false_deliveries_per_h"] <= fa_budget + 1e-9]
+    if okf:
+        return max(okf, key=rank)
+    return min(ok, key=lambda c: (c["oof_false_deliveries_per_h"], -c["oof_timely_lead1_%"], c["dist"]))
 
 def markov_fast(n, rng, p, L):
     p = float(min(max(p, 1e-4), 0.95))
@@ -156,9 +181,10 @@ def calibrate(ev, params, items, rng, reps=400, n_boot=2000):
         lo, hi = np.array(R["lo"]), np.array(R["hi"])
         inside = (lo <= truth + 1e-9) & (hi >= truth - 1e-9)
         sel, ver = inside[:reps].mean(0), inside[reps:].mean(0)
-        j = int(np.argmax(sel >= 0.95)) if (sel >= 0.95).any() else len(LEVELS) - 1
+        need = 0.95 + 1.2816 * np.sqrt(0.95 * 0.05 / reps)
+        j = int(np.argmax(sel >= need)) if (sel >= need).any() else len(LEVELS) - 1
         out[key] = {"level": float(LEVELS[j]), "coverage_at_95": float(inside[:, 0].mean()),
-                    "coverage_at_level_verified": float(ver[j]), "level_reached_95": bool((sel >= 0.95).any())}
+                    "coverage_at_level_verified": float(ver[j]), "level_reached_95": bool((sel >= need).any())}
     return out
 
 def calibrated_intervals(ev, cues, contrasts, rng, reps=400, n_cal=2000, n_boot=5000, metrics=tuple(METRICS)):
