@@ -211,3 +211,20 @@ These are reported in full, whatever their direction.
 - The Multimodal and Twente releases were filtered by their providers.
 - Cohorts without activity labels have protocol-level nulls only.
 - The exploratory analyses in §2 used the same cohorts. The confirmatory part is limited to §7.
+
+---
+
+## Amendment 1 (9 December 2026)
+
+Added after registration (commit 317c15f) and before any stage was run on a full cohort.
+
+While the code was being written, it was smoke-tested to check that every stage runs. The test used at most 6 patients per cohort, 10 trees and reduced replicate counts. Its outputs are not used. Only the stage log lines were displayed: the reference choices and the K1–K3 verdict line of that test.
+
+**Implementation details fixed before the run.**
+
+- **Multimodal sensor columns:** the release stores 7 columns per IMU. The selected shank IMU therefore gives the accelerometer in its columns 1–3 and the gyroscope in columns 4–6, so the gyroscope is used (§3.1).
+- **G-TASK:** a protocol element starts at the first window of each contiguous block of the same element within a segment, and at every segment start. The offset is drawn uniformly from 0 to 20 windows (0–10 s).
+- **Freeze index:** each 4 s window uses the next power of two as nfft. The locomotor axis is chosen from 4 s Welch spectra of the training patients. The threshold grids are those of MX-3 Amendment 1.
+- **Window annotations:** the FoG type of a window is the most frequent annotated type among its FoG samples. Medication state comes from the recording's metadata. defog recordings without an event type have no FoG type and are left out of the type strata.
+- **FoG-STAR:** task recordings shorter than 2 s are skipped.
+- **Running the cohorts:** each cohort runs on its own and writes to its own folder. The `final` stage applies the Holm correction once the seed-42 results of all five cohorts are present.
