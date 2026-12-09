@@ -155,3 +155,19 @@ Added after registration (commit 832cec8) and before the run.
 - **B-MOVE in FoG-STAR:** trained on eligible non-FoG windows with the MX-3 §5.3 target. Its operating point is the grid point whose out-of-fold cue-on time is closest to the burden target.
 - **Lead time:** the number of consecutive cue-on windows ending at the window before onset, in 0.5 s steps. Runs longer than 4 s are grouped.
 - **Other seeds:** seeds 1–4 run when the detection controller of that seed exists.
+
+---
+
+## Amendment 2 (9 December 2026)
+
+Added after the seed-42 runs of FoG-STAR and tdcsfog and before the Twente run.
+
+**Equal-burden comparison.** Under the first operating rule the compared controllers ran at different cue-on times (FoG-STAR held-out cue-on: A 4.8%, D 32.6%, B-MOVE 48.6%). A comparison of timely activation is only interpretable at equal alarm burden. The confirmatory comparisons therefore use one rule for every controller:
+
+- In each fold, every controller is set to the same out-of-fold cue-on time, the burden target of §4.2. The on-threshold is found by binary search over the distinct score values. Equal scores are ordered by the mean score of the preceding 4 s, then by a seeded random term.
+- Hysteresis gaps 0, 0.1, 0.2 and 0.3 are searched. Among gaps within 5% (relative, at least 0.5 percentage points) of the target, the gap with the highest out-of-fold timely activation is kept.
+- The controllers are A, D* (the detection model's scores under this rule) and B-MOVE* (the movement model's scores under this rule). They then differ only in what the model was trained to recognise.
+- A1–A3 are tested with these cues. The first operating rule and the registered D are reported alongside.
+- **Burden curve (secondary):** the same rule at cue-on times of 5, 10, 15, 20, 30, 40 and 50%. A is compared with D* and B-MOVE* by the mean difference over these points (patient sign flip).
+
+**Calibrated intervals.** Under G0 the 95% BCa interval covered less than 95% in some cohorts. The nominal level is therefore calibrated (Loh 1987). For each controller, cue processes with its own cue-on time and mean run length are generated on the cohort's label structure. The smallest level from 95% to 99.9% whose coverage reaches 95% in 400 replicates is used. Its coverage is verified in 400 further replicates. Differences between controllers are calibrated the same way. The uncalibrated 95% interval is reported next to it. The same procedure is applied to the MX-3 and MX-4 intervals.

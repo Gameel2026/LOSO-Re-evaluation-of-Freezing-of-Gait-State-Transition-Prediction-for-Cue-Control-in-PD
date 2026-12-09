@@ -238,3 +238,9 @@ Added after the reference and primary stages of defog, tdcsfog and FoG-STAR were
 **Reference eligibility in tdcsfog.** No reference met the eligibility rule of §5.3 for timely activation in tdcsfog. All three exceeded the tolerance under G-TASK. K2 is therefore not tested against chance in tdcsfog, following the rule of MX-3 §6.3. The validation table is reported in full.
 
 **Holm family.** A hypothesis that cannot be tested stays in the family of 15 with p = 1. The other hypotheses are therefore adjusted over all 15, as §7 states. It is reported as "not tested".
+
+---
+
+## Amendment 3 (9 December 2026)
+
+**Calibrated intervals.** Intervals are also reported with a calibrated nominal level, as in MX-5 Amendment 2. The calibration uses cue processes with each controller's own cue-on time and mean run length on the cohort's label structure. The uncalibrated 95% interval is reported next to it.
