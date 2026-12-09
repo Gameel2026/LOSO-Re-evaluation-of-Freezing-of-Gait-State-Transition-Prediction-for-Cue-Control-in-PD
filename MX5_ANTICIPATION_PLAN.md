@@ -1,0 +1,137 @@
+# MX-5: Pre-specified evaluation of an anticipation-targeted cue controller
+
+Status: DRAFT v0 (9 December 2026). Not yet registered. Registration takes effect at the GitHub commit that adds this file. No output of this plan is computed before that commit.
+
+This plan may be amended. Any amendment is added as a dated, append-only section before the analysis it affects is run, and the reason is stated.
+
+---
+
+## 1. Purpose
+
+The detection controller (MX-3 and MX-4) is trained on Pre-FoG, FoG and Post-FoG windows together. Its operating point maximises window-level F1. Both choices favour windows inside the episode, so the controller can detect freezing without activating before it.
+
+This plan tests a controller built for anticipation:
+
+- its model is trained to separate Pre-FoG windows from NoFoG windows only;
+- its operating point is chosen for event-level timely activation;
+- its cue burden is matched to the detection controller.
+
+It asks whether this controller activates at least 1 s before onset more often than:
+
+- a validated chance reference;
+- the detection controller;
+- a movement-only baseline.
+
+---
+
+## 2. Disclosure
+
+- MX-5 was written after the seed-42 and seed-1 results of MX-3 were seen. In those results the detection controller exceeded the chance reference for detection but not for timely activation.
+- MX-4 results for FoG-STAR and tdcsfog were not seen when this plan was written.
+- No output of the controller defined here exists before registration.
+
+---
+
+## 3. Cohorts and shared components
+
+| Cohort | Inputs reused | Role |
+|---|---|---|
+| Twente | MX-3: windows, labels, A+G4 features, validated references, the detection controller and B-MOVE | confirmatory |
+| FoG-STAR | MX-4: windows, labels, features, validated references and the detection controller | confirmatory |
+| tdcsfog | MX-4: windows, labels, features, validated references and the detection controller | confirmatory |
+
+- Every cohort keeps the training-row rule of its own plan: NoFoG subsampled 3:1 in MX-3, all rows in MX-4.
+- Every cohort keeps its seeds (42 primary; 1–4), LOSO folds and nested selection (top 23 features by mutual information inside every inner fold, 100 trees everywhere).
+- The chance reference for timely activation is the primary reference already selected for that cohort in MX-3 or MX-4.
+
+---
+
+## 4. Anticipation controller (A)
+
+### 4.1 Model
+
+- **Training windows:** NoFoG and Pre-FoG windows (4 s) with a complete 4 s history. FoG and Post-FoG windows are not used for training.
+- **Target:** Pre-FoG (1) versus NoFoG (0).
+- **Forest:** a random forest with 100 trees and balanced class weights.
+- **Scoring:** every window of the held-out patient is scored.
+- **Out-of-fold scores:** the inner 3-fold (grouped by patient) gives out-of-fold scores for all training windows. The inner folds use the same nested selection.
+
+### 4.2 Operating point
+
+- **Grid:** hysteresis (θ_on, θ_off) on the registered grid.
+- **Burden target:** in each outer fold, the out-of-fold cue-on time of the detection controller of the same cohort, seed and fold.
+- **Rule:**
+  - Among grid points whose out-of-fold cue-on time does not exceed the target, choose the one with the highest out-of-fold timely activation (lead ≥ 1 s, event-level, pooled over training patients).
+  - Ties go to the lower cue-on time, then to the higher θ_on.
+  - If no point meets the target, the point with the lowest cue-on time is used.
+
+---
+
+## 5. Comparators
+
+- **Detection controller (D):** the registered MX-3 or MX-4 controller, same cohort, seed and folds.
+- **B-MOVE:**
+  - Twente: the registered MX-3 baseline.
+  - FoG-STAR: the same baseline, built as in MX-3 §5.3 from the FoG-STAR activity labels, with its operating point matched to the same burden target.
+  - tdcsfog: no activity labels, so B-MOVE is not available.
+- **Chance reference:** as in §3.
+
+---
+
+## 6. Outcomes
+
+These are the MX-3 §7 definitions:
+
+- coverage;
+- timely activation with lead ≥ 1 s;
+- timely activation with any lead;
+- lead time of each activation;
+- cue-on time;
+- false cue deliveries per hour;
+- false deliveries per non-FoG hour.
+
+Each outcome is reported pooled, as an equal-patient-weight mean, and per patient.
+
+---
+
+## 7. Hypotheses and inference
+
+The confirmatory family has eight tests on seed 42. All are one-sided, at α = 0.05 with Holm correction across the eight.
+
+| Test | Cohorts | Hypothesis |
+|---|---|---|
+| **A1** | Twente, FoG-STAR, tdcsfog | timely activation (lead ≥ 1 s) of A exceeds the cohort's primary chance reference |
+| **A2** | Twente, FoG-STAR, tdcsfog | timely activation of A exceeds that of D |
+| **A3** | Twente, FoG-STAR | timely activation of A exceeds that of B-MOVE |
+
+How the tests are run:
+
+- **A1:** surrogate p-value from 1000 surrogates of A's held-out cue sequences.
+- **A2 and A3:** patient-level sign flip of the pooled difference (100,000 draws).
+- **Intervals:** BCa patient bootstrap (5000 resamples).
+- **Other seeds:** seeds 1–4 are reported descriptively.
+
+---
+
+## 8. Pre-specified secondary analyses
+
+1. A combined cue (A or D on). This is the practical cueing sequence: anticipation before onset, and continued cueing during the episode.
+   - Reported outcomes: coverage, timely activation, false deliveries per hour and cue-on time.
+2. The distribution of lead times of A, D and the combined cue.
+3. False deliveries of A compared with D (pooled difference with BCa interval).
+4. Per-patient results, and results without the three patients with the most episodes.
+
+---
+
+## 9. Execution
+
+- **Dependencies:** Twente needs the MX-3 checkpoints of the same seed; FoG-STAR and tdcsfog need the MX-4 primary stage of the same seed.
+- **Commands:** each cohort runs on its own (`python mx5_anticipation.py --cohort twente|fogstar|tdcsfog`). The Holm step runs once all three seed-42 results are present (`python mx5_anticipation.py final`).
+- **Records:** each output records its machine. The code is committed before the run.
+
+---
+
+## 10. Limitations stated in advance
+
+- The plan was written after the detection results of MX-3 were seen (§2). The confirmatory tests use only outputs created after registration.
+- Burden matching uses the training-side cue-on time. The held-out cue-on time and false deliveries may still differ, and they are reported.
