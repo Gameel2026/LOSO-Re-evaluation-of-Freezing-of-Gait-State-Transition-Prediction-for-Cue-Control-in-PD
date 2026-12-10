@@ -205,10 +205,10 @@ Added after the equal-burden runs of FoG-STAR and tdcsfog and before the Twente 
 
 **Model.** BRACE (Baseline-Relative Anticipatory Cueing under alarm-budget Constraints) has three components:
 1. An anticipation-targeted model (A, §3).
-2. A baseline-relative score: the departure of A's score from its own causal mean over the preceding 15, 30 or 60 s of the recording, mapped to (0, 1). The window is chosen within the training patients of each fold.
+2. An adaptive score representation, chosen within the training patients of each fold. The candidates are A's absolute score and baseline-relative versions of it: the departure of A's score from its own causal mean over the preceding 15, 30 or 60 s of the recording, mapped to (0, 1). D*-REL is given the same candidates, built from the detection model's scores.
 3. An operating point constrained by two budgets: cue time and false deliveries (Amendments 3–4).
 
-**Development and validation.** tdcsfog and FoG-STAR were used for development; the components were compared there. Twente, Multimodal FoG, DAPHNET and defog form the validation set.
+**Development and validation.** The components were compared on tdcsfog, FoG-STAR and Twente. In Twente the baseline-relative score alone did not improve on A, so the representation is chosen per training set. Multimodal FoG, DAPHNET and defog are evaluated with the final model.
 
 **Outcomes.**
 - **Main outcome:** BRACE minus D* in timely activation, averaged over the false-alarm frontier, in each validation cohort (Holm over the validation cohorts). The validation cohorts are also pooled (patient sign flip).

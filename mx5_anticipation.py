@@ -29,7 +29,7 @@ A_, D_, M_ = "A anticipation controller", "D* detection model", "B-MOVE*"
 BR_, DR_ = "BRACE", "D*-REL (ablation)"
 REL_W = (30, 60, 120)
 PAIRS = ((A_, D_), (A_, M_), (BR_, D_), (BR_, A_), (BR_, DR_), (DR_, D_), (BR_, M_))
-DEV, VAL = ("tdcsfog", "fogstar"), ("twente", "multimodal", "daphnet", "defog")
+DEV, VAL = ("tdcsfog", "fogstar", "twente"), ("multimodal", "daphnet", "defog")
 ORIG = ("twente", "fogstar", "tdcsfog")
 OUT = os.path.join(ROOT, "results_mx5_quick" if QUICK else "results_mx5")
 CTX = m3.CTX
@@ -247,7 +247,7 @@ def oof_only(fit, X, y, rows_ok, groups, train_pat, seed):
 
 def budget_fold(cohort, parts, seed, s, u):
     ck = os.path.join(OUT, cohort, "checkpoints")
-    fck = os.path.join(ck, f"brace_seed{seed}_{s}.pkl")
+    fck = os.path.join(ck, f"bracea_seed{seed}_{s}.pkl")
     if os.path.exists(fck):
         return pickle.load(open(fck, "rb"))
     t0 = time.time()
@@ -261,8 +261,9 @@ def budget_fold(cohort, parts, seed, s, u):
     d_oof_cue = ev_tr.hyst(d["oof"], *d["th"])
     target, fa_budget = float(d_oof_cue.mean()), mb.fa_rate(ev_tr, d_oof_cue)
     scores = {A_: {"score": (a["oof"], a["test_score"])}, D_: {"score": (d["oof"], d["test_score"])}}
-    scores[BR_] = {f"rel{w}": (mb.relative(ev_tr, a["oof"], w), mb.relative(ev_te, a["test_score"], w)) for w in REL_W}
-    scores[DR_] = {f"rel{w}": (mb.relative(ev_tr, d["oof"], w), mb.relative(ev_te, d["test_score"], w)) for w in REL_W}
+    for name, (oof, test) in ((BR_, (a["oof"], a["test_score"])), (DR_, (d["oof"], d["test_score"]))):
+        scores[name] = {"absolute": (oof, test)}
+        scores[name].update({f"rel{w}": (mb.relative(ev_tr, oof, w), mb.relative(ev_te, test, w)) for w in REL_W})
     if parts["move"] is not None:
         mtest = d["move_score"] if parts["move"] == "registered" else a["move_score"]
         mck = os.path.join(ck, f"move_oof_seed{seed}_{s}.npy")
